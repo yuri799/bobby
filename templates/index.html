@@ -3,104 +3,126 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ profile.get('publication_name', 'Editorial Studio') }} | Writing Studio</title>
+  <title>{{ profile.get('publication_name', 'Editorial Studio') }} | Editorial Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <a class="brand" href="/">
-      <span class="brand-mark">W</span>
-      <span>Writing <b>With AI</b><small>Editorial Studio</small></span>
-    </a>
-    <div class="header-meta">
-      <span>Writing library</span>
-      <strong>{{ stats.words }} words</strong>
-      <small>{{ stats.files }} approved source files</small>
-    </div>
-  </header>
-  <section class="masthead">
-    <div class="hero-copy">
-      <p class="eyebrow">Bobby Kania's writing workspace</p>
-      <h1>Turn a strong idea into a <em>useful article.</em></h1>
-      <p>Create practical AI-writing guides, refine every sentence, then prepare clean versions for the website and newsletter.</p>
-    </div>
-    <div class="hero-note">
-      <span>Built for</span>
-      <strong>Writing With AI</strong>
-      <p>Practical guidance for making AI your writing assistant.</p>
-    </div>
-  </section>
+  <main class="workspace">
+    <section class="brief-card">
+      <div class="section-heading">
+        <div>
+          <span class="step">01</span>
+          <h1>Build the brief</h1>
+          <p>Give the studio a clear direction, then generate a Bobby Kania-style first draft.</p>
+        </div>
+        <div class="library-stat">
+          <strong>{{ stats.words }}</strong>
+          <span>words in writing library</span>
+        </div>
+      </div>
 
-  <main>
-    <aside class="brief-panel">
-      <div class="step">01 / Build the brief</div>
       <form id="generate-form">
-        <label>Publishing format
-          <div class="format-picker">
-            <label><input type="radio" name="format" value="blog" checked><span>Website article</span></label>
-            <label><input type="radio" name="format" value="newsletter"><span>Newsletter</span></label>
-          </div>
-        </label>
-        <label>Topic or working title
-          <textarea id="topic" rows="3" placeholder="e.g. What is the right way to ask AI a question?"></textarea>
-        </label>
-        <label>Editorial direction
-          <textarea id="brief" rows="6" placeholder="Audience, angle, points to cover, examples, call to action..."></textarea>
-        </label>
-        <div class="pair">
+        <div class="brief-grid">
+          <label class="topic-field">Topic or working title
+            <textarea id="topic" rows="3" placeholder="What should this article help the reader understand or do?"></textarea>
+          </label>
+          <label class="direction-field">Editorial direction
+            <textarea id="brief" rows="3" placeholder="Key points, examples, angle, audience questions, call to action..."></textarea>
+          </label>
+        </div>
+
+        <div class="controls-row">
+          <label>Publishing format
+            <div class="format-picker">
+              <label><input type="radio" name="format" value="blog" checked><span>Website article</span></label>
+              <label><input type="radio" name="format" value="newsletter"><span>Newsletter</span></label>
+            </div>
+          </label>
           <label>Target words
             <select id="word-count">
               <option>800</option><option selected>1200</option><option>1800</option>
               <option>2500</option><option>3500</option>
             </select>
           </label>
+          <label>Images
+            <select id="image-count">
+              <option value="0">No images</option>
+              <option value="1">1 image</option>
+              <option value="2" selected>2 images</option>
+              <option value="3">3 images</option>
+              <option value="4">4 images</option>
+              <option value="5">5 images</option>
+              <option value="6">6 images</option>
+            </select>
+            <small>Generated with GPT Image 2</small>
+          </label>
           <label>SEO phrase
             <input id="keyword" placeholder="Optional">
           </label>
+          <button class="primary" id="generate" type="submit">Create draft</button>
         </div>
-        <button class="primary" id="generate" type="submit">Create first draft <span>→</span></button>
       </form>
       <p id="status" class="status">Ready when the brief is.</p>
-    </aside>
-
-    <section class="desk">
-      <div class="desk-bar">
-        <div>
-          <span class="step">02 / Shape the article</span>
-          <strong id="count">0 words</strong>
-        </div>
-        <div class="view-tabs">
-          <button class="tab active" data-view="edit">Draft</button>
-          <button class="tab" data-view="preview">Preview</button>
-        </div>
-      </div>
-      <textarea id="editor" class="editor" spellcheck="true" placeholder="Your article will appear here. You can also paste or write a draft directly, then prepare the publishing formats."></textarea>
-      <article id="preview" class="preview" hidden></article>
     </section>
 
-    <aside class="publish-panel">
-      <div class="step">03 / Prepare to publish</div>
-      <h2>Ready-to-paste formats</h2>
-      <p>Edits made in the draft are included every time you prepare the exports.</p>
-      <button class="prepare" id="prepare">Prepare exports</button>
-      <div class="export-card">
-        <span class="platform wp">W</span>
-        <div><strong>WordPress Gutenberg</strong><small>Native block markup</small></div>
-        <button id="copy-gutenberg" disabled>Copy</button>
-      </div>
-      <div class="export-card">
-        <span class="platform sub">S</span>
-        <div><strong>Substack</strong><small>Clean rich-text HTML</small></div>
-        <button id="copy-substack" disabled>Copy</button>
-      </div>
-      <div class="export-card">
-        <span class="platform md">M</span>
-        <div><strong>Markdown</strong><small>Portable source draft</small></div>
-        <button id="copy-markdown" disabled>Copy</button>
-      </div>
-      <p id="export-status" class="status"></p>
-    </aside>
+    <div class="work-grid">
+      <section class="desk card">
+        <div class="card-bar">
+          <div>
+            <span class="step">02</span>
+            <h2>Shape the article</h2>
+          </div>
+          <div class="editor-tools">
+            <strong id="count">0 words</strong>
+            <div class="view-tabs">
+              <button class="tab active" data-view="edit">Draft</button>
+              <button class="tab" data-view="preview">Preview</button>
+            </div>
+          </div>
+        </div>
+        <textarea id="editor" class="editor" spellcheck="true" placeholder="Your generated article will appear here. You can also paste or write a draft directly."></textarea>
+        <article id="preview" class="preview" hidden></article>
+      </section>
+
+      <aside class="publish-panel card">
+        <div class="card-bar compact">
+          <div>
+            <span class="step">03</span>
+            <h2>Prepare to publish</h2>
+          </div>
+        </div>
+        <div class="publish-content">
+          <p>Every edit and generated image is included when you prepare the formats.</p>
+          <button class="prepare" id="prepare">Prepare exports</button>
+
+          <div class="export-card">
+            <span class="platform wp">W</span>
+            <div><strong>WordPress Gutenberg</strong><small>Native block markup</small></div>
+            <button id="copy-gutenberg" disabled>Copy</button>
+          </div>
+          <div class="export-card">
+            <span class="platform sub">S</span>
+            <div><strong>Substack</strong><small>Clean rich-text HTML</small></div>
+            <button id="copy-substack" disabled>Copy</button>
+          </div>
+          <div class="export-card">
+            <span class="platform md">M</span>
+            <div><strong>Markdown</strong><small>Portable source draft</small></div>
+            <button id="copy-markdown" disabled>Copy</button>
+          </div>
+
+          <div id="image-results" class="image-results" hidden>
+            <h3>Generated images</h3>
+            <div id="image-list"></div>
+          </div>
+          <p id="export-status" class="status"></p>
+        </div>
+      </aside>
+    </div>
   </main>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>

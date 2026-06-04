@@ -7,6 +7,7 @@ Markdown.
 ## Setup
 
 1. Copy `.env.example` to `.env` and add an Anthropic API key.
+   Add an OpenAI API key to enable GPT Image 2 article images.
 2. Install dependencies with `pip install -r requirements.txt`.
 3. Run `python app.py`, then open `http://localhost:5000`.
 
@@ -30,3 +31,7 @@ Public brand and content references:
 - Substack: paste into Substack's editor; the copied HTML preserves headings,
   links, emphasis, quotes, and lists.
 - Markdown: portable source draft.
+
+Generated article images are inserted into the draft and included in Gutenberg
+and Substack exports. They are saved under `static/generated/` and can also be
+downloaded from the publishing panel.
