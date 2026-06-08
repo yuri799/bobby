@@ -78,6 +78,69 @@ def save_config(config: dict) -> None:
     )
 
 
+def apply_config_updates(current: dict, updates: dict) -> dict:
+    """Merge user-editable fields from the UI/API into the saved config."""
+    merged = deepcopy(current)
+
+    if "enabled" in updates:
+        merged["enabled"] = bool(updates["enabled"])
+
+    if "research_areas" in updates:
+        areas = updates["research_areas"]
+        if isinstance(areas, str):
+            areas = [line.strip() for line in areas.splitlines() if line.strip()]
+        if not isinstance(areas, list):
+            raise ValueError("research_areas must be a list of strings.")
+        cleaned = [str(area).strip() for area in areas if str(area).strip()]
+        if not cleaned:
+            raise ValueError("Add at least one research area.")
+        merged["research_areas"] = cleaned
+
+    if "schedule" in updates:
+        schedule = _merge(merged["schedule"], updates["schedule"])
+        ZoneInfo(schedule["timezone"])
+        _parse_hhmm(schedule["research_time"])
+        _parse_hhmm(schedule["draft_time"])
+        schedule["articles_per_day"] = max(
+            1, min(10, int(schedule.get("articles_per_day", 1)))
+        )
+        merged["schedule"] = schedule
+
+    if "research" in updates:
+        research = _merge(merged["research"], updates["research"])
+        research["topics_per_area"] = max(
+            1, min(10, int(research.get("topics_per_area", 3)))
+        )
+        research["lookback_days"] = max(
+            1, min(30, int(research.get("lookback_days", 7)))
+        )
+        research["model"] = str(research.get("model", "sonar-pro")).strip() or "sonar-pro"
+        merged["research"] = research
+
+    if "selection" in updates:
+        selection = _merge(merged["selection"], updates["selection"])
+        selection["auto_pick"] = bool(selection.get("auto_pick", True))
+        selection["min_trend_score"] = max(
+            1, min(10, int(selection.get("min_trend_score", 6)))
+        )
+        selection["max_pool_age_days"] = max(
+            1, min(60, int(selection.get("max_pool_age_days", 14)))
+        )
+        merged["selection"] = selection
+
+    if "article_defaults" in updates:
+        defaults = _merge(merged["article_defaults"], updates["article_defaults"])
+        if defaults.get("format") not in {"newsletter", "blog"}:
+            defaults["format"] = "newsletter"
+        defaults["word_count"] = max(300, min(5000, int(defaults.get("word_count", 1200))))
+        defaults["image_count"] = max(0, min(6, int(defaults.get("image_count", 2))))
+        defaults["auto_substack_draft"] = bool(defaults.get("auto_substack_draft", True))
+        defaults["audience"] = str(defaults.get("audience", "everyone")).strip() or "everyone"
+        merged["article_defaults"] = defaults
+
+    return merged
+
+
 def now_in_tz(config: dict) -> datetime:
     tz = ZoneInfo(config["schedule"]["timezone"])
     return datetime.now(tz)

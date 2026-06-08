@@ -262,7 +262,7 @@ async function runNextQueueItem() {
 document.querySelectorAll(".nav-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     switchView(btn.dataset.view);
-    if (btn.dataset.view === "agent") loadAgentStatus().catch(() => {});
+    if (btn.dataset.view === "agent") loadAgentTab().catch((error) => showToast(error.message, "error"));
   });
 });
 
@@ -361,6 +361,75 @@ document.querySelector("#queue-add").addEventListener("click", async () => {
 
 document.querySelector("#queue-run-next").addEventListener("click", runNextQueueItem);
 
+function toTimeInputValue(hhmm) {
+  const [hour, minute] = (hhmm || "06:00").split(":");
+  return `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+}
+
+function fromTimeInputValue(value) {
+  const [hour, minute] = (value || "06:00").split(":");
+  return `${Number(hour)}:${minute.padStart(2, "0")}`;
+}
+
+function fillAgentConfigForm(config) {
+  document.querySelector("#agent-enabled").checked = Boolean(config.enabled);
+  document.querySelector("#agent-timezone").value = config.schedule?.timezone || "America/New_York";
+  document.querySelector("#agent-research-time").value = toTimeInputValue(config.schedule?.research_time);
+  document.querySelector("#agent-draft-time").value = toTimeInputValue(config.schedule?.draft_time);
+  document.querySelector("#agent-articles-per-day").value = String(config.schedule?.articles_per_day ?? 1);
+  document.querySelector("#agent-research-areas").value = (config.research_areas || []).join("\n");
+  document.querySelector("#agent-research-model").value = config.research?.model || "sonar-pro";
+  document.querySelector("#agent-topics-per-area").value = String(config.research?.topics_per_area ?? 3);
+  document.querySelector("#agent-lookback-days").value = String(config.research?.lookback_days ?? 7);
+  document.querySelector("#agent-auto-pick").checked = Boolean(config.selection?.auto_pick);
+  document.querySelector("#agent-min-trend-score").value = String(config.selection?.min_trend_score ?? 6);
+  document.querySelector("#agent-max-pool-age").value = String(config.selection?.max_pool_age_days ?? 14);
+  document.querySelector("#agent-format").value = config.article_defaults?.format || "newsletter";
+  document.querySelector("#agent-word-count").value = String(config.article_defaults?.word_count ?? 1200);
+  document.querySelector("#agent-image-count").value = String(config.article_defaults?.image_count ?? 2);
+  document.querySelector("#agent-audience").value = config.article_defaults?.audience || "everyone";
+  document.querySelector("#agent-auto-substack").checked = Boolean(config.article_defaults?.auto_substack_draft);
+}
+
+function collectAgentConfigForm() {
+  return {
+    enabled: document.querySelector("#agent-enabled").checked,
+    research_areas: document.querySelector("#agent-research-areas").value
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+    schedule: {
+      timezone: document.querySelector("#agent-timezone").value.trim(),
+      research_time: fromTimeInputValue(document.querySelector("#agent-research-time").value),
+      draft_time: fromTimeInputValue(document.querySelector("#agent-draft-time").value),
+      articles_per_day: Number(document.querySelector("#agent-articles-per-day").value)
+    },
+    research: {
+      model: document.querySelector("#agent-research-model").value,
+      topics_per_area: Number(document.querySelector("#agent-topics-per-area").value),
+      lookback_days: Number(document.querySelector("#agent-lookback-days").value)
+    },
+    selection: {
+      auto_pick: document.querySelector("#agent-auto-pick").checked,
+      min_trend_score: Number(document.querySelector("#agent-min-trend-score").value),
+      max_pool_age_days: Number(document.querySelector("#agent-max-pool-age").value)
+    },
+    article_defaults: {
+      format: document.querySelector("#agent-format").value,
+      word_count: Number(document.querySelector("#agent-word-count").value),
+      image_count: Number(document.querySelector("#agent-image-count").value),
+      audience: document.querySelector("#agent-audience").value,
+      auto_substack_draft: document.querySelector("#agent-auto-substack").checked
+    }
+  };
+}
+
+async function loadAgentConfig() {
+  const response = await fetch("/api/agent/config");
+  const data = await readJson(response);
+  fillAgentConfigForm(data);
+}
+
 async function loadAgentStatus() {
   const response = await fetch("/api/agent/status");
   const data = await readJson(response);
@@ -377,6 +446,32 @@ async function loadAgentStatus() {
     <div class="agent-stat"><strong>${value}</strong><span>${label}</span></div>
   `).join("");
 }
+
+async function loadAgentTab() {
+  await Promise.all([loadAgentStatus(), loadAgentConfig()]);
+}
+
+document.querySelector("#agent-config-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = document.querySelector("#agent-save");
+  button.disabled = true;
+  showToast("Saving agent settings…", "working");
+  try {
+    const response = await fetch("/api/agent/config", {
+      method: "PUT",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(collectAgentConfigForm())
+    });
+    const data = await readJson(response);
+    fillAgentConfigForm(data);
+    await loadAgentStatus();
+    showToast("Agent settings saved.", "done");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
 
 document.querySelector("#agent-run").addEventListener("click", async () => {
   const button = document.querySelector("#agent-run");

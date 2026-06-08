@@ -1,6 +1,8 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 import agent_config
 
 
@@ -12,6 +14,22 @@ def test_drafts_remaining_resets_on_new_day():
     }
     config = agent_config.reset_daily_counters_if_needed(config)
     assert config["runtime"]["drafts_created_today"] == 0
+
+
+def test_apply_config_updates_validates_research_areas():
+    config = agent_config.DEFAULT_CONFIG.copy()
+    with pytest.raises(ValueError):
+        agent_config.apply_config_updates(config, {"research_areas": []})
+
+
+def test_apply_config_updates_merges_schedule():
+    config = agent_config.DEFAULT_CONFIG.copy()
+    updated = agent_config.apply_config_updates(
+        config,
+        {"schedule": {"articles_per_day": 3, "timezone": "UTC"}},
+    )
+    assert updated["schedule"]["articles_per_day"] == 3
+    assert updated["schedule"]["timezone"] == "UTC"
 
 
 def test_research_due_after_scheduled_time(monkeypatch):

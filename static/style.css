@@ -465,6 +465,53 @@ textarea { resize: vertical; min-height: 100px; }
   border-radius: 4px;
 }
 
+.agent-panel { padding-bottom: 24px; }
+.agent-config {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.config-heading {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.config-group {
+  margin: 0 0 18px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.config-group legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.toggle-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.toggle-field input { width: auto; margin: 0; }
+.agent-config-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
 @media (max-width: 720px) {
   .app { padding: 12px 12px 32px; }
   .topbar { gap: 12px; }

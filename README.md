@@ -70,7 +70,7 @@ Open `http://localhost:5000` after starting the app.
 | **Create** | Enter a topic + direction. **Generate & save to Substack** does the full pipeline in one click. **Generate only** writes the article without pushing to Substack. **Add to queue** saves the brief for later. |
 | **Draft** | Edit the article (Markdown). Preview it. **Save to Substack** pushes your edits. **Prepare copies** enables WordPress / HTML / Markdown copy buttons. |
 | **Queue** | List of saved topics waiting to be run. **Run next** generates the top pending item and saves to Substack. |
-| **Agent** | Shows agent status (pool size, queue, daily limits). **Run now** forces a full agent cycle immediately. |
+| **Agent** | Edit all agent settings (schedule, research areas, limits). View status. **Save settings** writes `agent_config.json`. **Run now** forces a full cycle. |
 
 ---
 

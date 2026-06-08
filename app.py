@@ -421,15 +421,19 @@ def api_agent_config():
 
 @app.put("/api/agent/config")
 def api_agent_config_save():
-    from agent_config import load_config, save_config
+    from agent_config import apply_config_updates, load_config, save_config
 
     data = request.get_json(silent=True) or {}
-    current = load_config()
-    for key in ("enabled", "research_areas", "schedule", "research", "selection", "article_defaults"):
-        if key in data:
-            current[key] = data[key]
-    save_config(current)
-    return jsonify(current)
+    try:
+        current = load_config()
+        updated = apply_config_updates(current, data)
+        save_config(updated)
+        return jsonify(updated)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        app.logger.exception("Agent config save failed")
+        return jsonify({"error": str(exc)}), 400
 
 
 @app.post("/api/agent/run")

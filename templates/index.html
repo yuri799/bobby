@@ -142,16 +142,128 @@
 
     <!-- AGENT -->
     <section id="view-agent" class="view">
-      <div class="panel">
+      <div class="panel agent-panel">
         <div class="queue-header">
           <div>
             <h1>Editorial agent</h1>
-            <p class="lede">Researches trends with Perplexity, fills a topic pool, picks winners, drafts to Substack on schedule.</p>
+            <p class="lede">Researches trends, fills a topic pool, picks winners, and drafts to Substack on your schedule.</p>
           </div>
           <button class="btn btn-primary" id="agent-run" type="button">Run now</button>
         </div>
         <div id="agent-status" class="agent-status"></div>
-        <p class="agent-note">Configure <code>agent_config.json</code> (copy from <code>agent_config.example.json</code>). Schedule with Task Scheduler: <code>python agent.py run</code></p>
+
+        <form id="agent-config-form" class="agent-config">
+          <h2 class="config-heading">Settings</h2>
+
+          <label class="toggle-field">
+            <input id="agent-enabled" type="checkbox">
+            <span>Agent enabled</span>
+          </label>
+
+          <fieldset class="config-group">
+            <legend>Schedule</legend>
+            <div class="config-grid">
+              <label class="field">
+                <span>Timezone</span>
+                <input id="agent-timezone" type="text" placeholder="America/New_York">
+              </label>
+              <label class="field">
+                <span>Research time</span>
+                <input id="agent-research-time" type="time" required>
+              </label>
+              <label class="field">
+                <span>Draft time</span>
+                <input id="agent-draft-time" type="time" required>
+              </label>
+              <label class="field">
+                <span>Articles per day</span>
+                <input id="agent-articles-per-day" type="number" min="1" max="10" required>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="config-group">
+            <legend>Research</legend>
+            <label class="field">
+              <span>Research areas <small>One topic area per line</small></span>
+              <textarea id="agent-research-areas" rows="5" required></textarea>
+            </label>
+            <div class="config-grid">
+              <label class="field">
+                <span>Perplexity model</span>
+                <select id="agent-research-model">
+                  <option value="sonar-pro">sonar-pro</option>
+                  <option value="sonar">sonar</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Topics per area</span>
+                <input id="agent-topics-per-area" type="number" min="1" max="10" required>
+              </label>
+              <label class="field">
+                <span>Lookback days</span>
+                <input id="agent-lookback-days" type="number" min="1" max="30" required>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="config-group">
+            <legend>Topic selection</legend>
+            <label class="toggle-field">
+              <input id="agent-auto-pick" type="checkbox">
+              <span>Auto-pick best topics from pool</span>
+            </label>
+            <div class="config-grid">
+              <label class="field">
+                <span>Min trend score (1–10)</span>
+                <input id="agent-min-trend-score" type="number" min="1" max="10" required>
+              </label>
+              <label class="field">
+                <span>Max pool age (days)</span>
+                <input id="agent-max-pool-age" type="number" min="1" max="60" required>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="config-group">
+            <legend>Generated articles</legend>
+            <div class="config-grid">
+              <label class="field">
+                <span>Format</span>
+                <select id="agent-format">
+                  <option value="newsletter">Newsletter</option>
+                  <option value="blog">Website article</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Word count</span>
+                <input id="agent-word-count" type="number" min="300" max="5000" step="100" required>
+              </label>
+              <label class="field">
+                <span>Images</span>
+                <input id="agent-image-count" type="number" min="0" max="6" required>
+              </label>
+              <label class="field">
+                <span>Substack audience</span>
+                <select id="agent-audience">
+                  <option value="everyone">Everyone</option>
+                  <option value="only_paid">Paid only</option>
+                  <option value="only_free">Free only</option>
+                </select>
+              </label>
+            </div>
+            <label class="toggle-field">
+              <input id="agent-auto-substack" type="checkbox">
+              <span>Auto-save drafts to Substack</span>
+            </label>
+          </fieldset>
+
+          <div class="agent-config-actions">
+            <button class="btn btn-primary" id="agent-save" type="submit">Save settings</button>
+          </div>
+        </form>
+
+        <p class="agent-note">For unattended daily runs, schedule <code>python agent.py run</code> in Task Scheduler at your draft time.</p>
       </div>
     </section>
 
