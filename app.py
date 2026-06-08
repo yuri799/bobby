@@ -6,16 +6,26 @@ import os
 import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import urlopen
 
 import markdown
-from anthropic import Anthropic
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
 from openai import OpenAI
 
 from exporters import markdown_to_gutenberg, markdown_to_substack
+from substack_publish import create_substack_draft
+from topic_queue import (
+    add_item,
+    delete_item,
+    find_next_pending,
+    get_item,
+    load_queue,
+    replace_queue,
+    update_item,
+)
 from voice_library import build_voice_context, library_stats
 
 load_dotenv()
@@ -25,9 +35,22 @@ PROFILE_FILE = ROOT / "author_profile.json"
 GENERATED_DIR = ROOT / "static" / "generated"
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gpt-image-2")
+TEXT_MODEL = os.getenv("TEXT_MODEL", "deepseek-v4-pro")
+DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 
 app = Flask(__name__)
 _openai_client: OpenAI | None = None
+_text_client: OpenAI | None = None
+
+
+def text_client() -> OpenAI:
+    global _text_client
+    if _text_client is None:
+        api_key = os.getenv("DEEPSEEK_API_KEY")
+        if not api_key:
+            raise RuntimeError("DEEPSEEK_API_KEY is not configured.")
+        _text_client = OpenAI(api_key=api_key, base_url=DEEPSEEK_BASE_URL)
+    return _text_client
 
 
 def openai_client() -> OpenAI:
@@ -109,20 +132,27 @@ Target length: approximately {word_count} words."""
 
 
 def generate_article(data: dict) -> str:
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise RuntimeError("ANTHROPIC_API_KEY is not configured.")
     system, user = build_prompt(data)
-    response = Anthropic(api_key=api_key).messages.create(
-        model=os.getenv("TEXT_MODEL", "claude-sonnet-4-5"),
-        max_tokens=8000,
-        system=system,
-        messages=[{"role": "user", "content": user}],
-    )
-    return "".join(
-        block.text for block in response.content
-        if getattr(block, "type", "") == "text"
-    ).strip()
+    thinking = os.getenv("DEEPSEEK_THINKING", "disabled").strip().lower()
+    request_kwargs: dict = {
+        "model": TEXT_MODEL,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "max_tokens": 8000,
+    }
+    if thinking in {"1", "true", "yes", "enabled"}:
+        request_kwargs["reasoning_effort"] = os.getenv("DEEPSEEK_REASONING_EFFORT", "high")
+        request_kwargs["extra_body"] = {"thinking": {"type": "enabled"}}
+    else:
+        request_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+
+    response = text_client().chat.completions.create(**request_kwargs)
+    content = response.choices[0].message.content
+    if not content:
+        raise RuntimeError("DeepSeek returned an empty article.")
+    return content.strip()
 
 
 def _image_context(article_md: str, marker: str) -> str:
@@ -223,6 +253,22 @@ def generate_article_images(article_md: str, image_count: int) -> tuple[str, lis
     return article_md, [results[index] for index in sorted(results)]
 
 
+def run_generation_job(data: dict, *, push_substack: bool = False) -> dict:
+    article_md = generate_article(data)
+    article_md, images = generate_article_images(
+        article_md, int(data.get("image_count") or 0)
+    )
+    payload = export_payload(article_md, images)
+    if push_substack:
+        draft = create_substack_draft(
+            article_md,
+            subtitle=(data.get("subtitle") or "").strip() or None,
+            audience=(data.get("audience") or "everyone").strip(),
+        )
+        payload["substack"] = draft
+    return payload
+
+
 def export_payload(article_md: str, images: list[dict] | None = None) -> dict:
     article_md = article_md.strip()
     return {
@@ -248,14 +294,106 @@ def api_generate():
     if not (data.get("topic") or "").strip():
         return jsonify({"error": "Add a topic or working title first."}), 400
     try:
-        article_md = generate_article(data)
-        article_md, images = generate_article_images(
-            article_md, int(data.get("image_count") or 0)
-        )
-        return jsonify(export_payload(article_md, images))
+        return jsonify(run_generation_job(data))
     except Exception as exc:
         app.logger.exception("Article generation failed")
         return jsonify({"error": str(exc)}), 500
+
+
+@app.post("/api/generate-and-push")
+def api_generate_and_push():
+    data = request.get_json(silent=True) or {}
+    if not (data.get("topic") or "").strip():
+        return jsonify({"error": "Add a topic or working title first."}), 400
+    try:
+        return jsonify(run_generation_job(data, push_substack=True))
+    except Exception as exc:
+        app.logger.exception("Generate and push failed")
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.get("/api/queue")
+def api_queue_list():
+    return jsonify({"items": load_queue()})
+
+
+@app.post("/api/queue")
+def api_queue_add():
+    data = request.get_json(silent=True) or {}
+    try:
+        item = add_item(data)
+        return jsonify(item), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.put("/api/queue")
+def api_queue_replace():
+    data = request.get_json(silent=True) or {}
+    items = data.get("items")
+    if not isinstance(items, list):
+        return jsonify({"error": "Expected an items array."}), 400
+    try:
+        return jsonify({"items": replace_queue(items)})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.delete("/api/queue/<item_id>")
+def api_queue_delete(item_id: str):
+    try:
+        delete_item(item_id)
+        return jsonify({"ok": True})
+    except KeyError:
+        return jsonify({"error": "Queue item not found."}), 404
+
+
+def _run_queue_item(item: dict) -> dict:
+    update_item(item["id"], {"status": "running", "error": None})
+    try:
+        result = run_generation_job(item, push_substack=True)
+        draft = result.get("substack") or {}
+        update_item(
+            item["id"],
+            {
+                "status": "done",
+                "last_run_at": datetime.now(timezone.utc).isoformat(),
+                "substack_draft_id": draft.get("draft_id"),
+                "substack_edit_url": draft.get("edit_url"),
+                "error": None,
+            },
+        )
+        result["queue_item_id"] = item["id"]
+        return result
+    except Exception as exc:
+        update_item(item["id"], {"status": "failed", "error": str(exc)})
+        raise
+
+
+@app.post("/api/queue/run-next")
+def api_queue_run_next():
+    item = find_next_pending()
+    if not item:
+        return jsonify({"error": "No pending topics in the queue."}), 400
+    try:
+        return jsonify(_run_queue_item(item))
+    except Exception as exc:
+        app.logger.exception("Queue run failed")
+        return jsonify({"error": str(exc), "queue_item_id": item["id"]}), 500
+
+
+@app.post("/api/queue/<item_id>/run")
+def api_queue_run_item(item_id: str):
+    item = get_item(item_id)
+    if not item:
+        return jsonify({"error": "Queue item not found."}), 404
+    if item.get("status") == "running":
+        return jsonify({"error": "That topic is already running."}), 409
+    try:
+        return jsonify(_run_queue_item(item))
+    except Exception as exc:
+        app.logger.exception("Queue item run failed")
+        return jsonify({"error": str(exc), "queue_item_id": item_id}), 500
 
 
 @app.post("/api/export")
@@ -265,6 +403,64 @@ def api_export():
     if not article_md.strip():
         return jsonify({"error": "There is no draft to export."}), 400
     return jsonify(export_payload(article_md))
+
+
+@app.get("/api/agent/status")
+def api_agent_status():
+    from agent import agent_status
+
+    return jsonify(agent_status())
+
+
+@app.get("/api/agent/config")
+def api_agent_config():
+    from agent_config import load_config
+
+    return jsonify(load_config())
+
+
+@app.put("/api/agent/config")
+def api_agent_config_save():
+    from agent_config import load_config, save_config
+
+    data = request.get_json(silent=True) or {}
+    current = load_config()
+    for key in ("enabled", "research_areas", "schedule", "research", "selection", "article_defaults"):
+        if key in data:
+            current[key] = data[key]
+    save_config(current)
+    return jsonify(current)
+
+
+@app.post("/api/agent/run")
+def api_agent_run():
+    from agent import agent_status, cmd_run
+
+    force = (request.get_json(silent=True) or {}).get("force", True)
+    try:
+        exit_code = cmd_run(force=bool(force))
+        return jsonify({"ok": exit_code == 0, "status": agent_status()})
+    except Exception as exc:
+        app.logger.exception("Agent run failed")
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.post("/api/substack/draft")
+def api_substack_draft():
+    data = request.get_json(silent=True) or {}
+    article_md = data.get("article_md") or ""
+    if not article_md.strip():
+        return jsonify({"error": "There is no draft to send to Substack."}), 400
+    try:
+        draft = create_substack_draft(
+            article_md,
+            subtitle=(data.get("subtitle") or "").strip() or None,
+            audience=(data.get("audience") or "everyone").strip(),
+        )
+        return jsonify(draft)
+    except Exception as exc:
+        app.logger.exception("Substack draft creation failed")
+        return jsonify({"error": str(exc)}), 500
 
 
 if __name__ == "__main__":

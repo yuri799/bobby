@@ -1,13 +1,18 @@
 const form = document.querySelector("#generate-form");
 const editor = document.querySelector("#editor");
 const preview = document.querySelector("#preview");
-const status = document.querySelector("#status");
-const exportStatus = document.querySelector("#export-status");
+const toast = document.querySelector("#toast");
 const count = document.querySelector("#count");
 const generateButton = document.querySelector("#generate");
+const generatePushButton = document.querySelector("#generate-push");
 const imageResults = document.querySelector("#image-results");
 const imageList = document.querySelector("#image-list");
+const publishDrawer = document.querySelector("#publish-drawer");
+const queueList = document.querySelector("#queue-list");
+const queueEmpty = document.querySelector("#queue-empty");
+const queueCount = document.querySelector("#queue-count");
 let exportsReady = {};
+let queueItems = [];
 
 function words(text) {
   return (text.trim().match(/\b[\w'-]+\b/g) || []).length;
@@ -17,9 +22,18 @@ function updateCount() {
   count.textContent = `${words(editor.value)} words`;
 }
 
-function message(element, text, kind = "") {
-  element.textContent = text;
-  element.className = `status ${kind}`;
+function showToast(text, kind = "") {
+  toast.textContent = text;
+  toast.className = `toast ${kind}`.trim();
+}
+
+function switchView(name) {
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === name);
+  });
+  document.querySelectorAll(".view").forEach((view) => {
+    view.classList.toggle("active", view.id === `view-${name}`);
+  });
 }
 
 async function readJson(response) {
@@ -28,39 +42,79 @@ async function readJson(response) {
   return data;
 }
 
-editor.addEventListener("input", updateCount);
-
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const payload = {
+function briefPayload() {
+  return {
     topic: document.querySelector("#topic").value.trim(),
     brief: document.querySelector("#brief").value.trim(),
     keyword: document.querySelector("#keyword").value.trim(),
-    format: document.querySelector('input[name="format"]:checked').value,
+    subtitle: document.querySelector("#subtitle").value.trim(),
+    format: document.querySelector("#format").value,
     image_count: Number(document.querySelector("#image-count").value),
-    word_count: Number(document.querySelector("#word-count").value)
+    word_count: Number(document.querySelector("#word-count").value),
+    audience: "everyone"
   };
+}
+
+function applyBrief(item) {
+  document.querySelector("#topic").value = item.topic || "";
+  document.querySelector("#brief").value = item.brief || "";
+  document.querySelector("#keyword").value = item.keyword || "";
+  document.querySelector("#subtitle").value = item.subtitle || "";
+  document.querySelector("#word-count").value = String(item.word_count || 1200);
+  document.querySelector("#image-count").value = String(item.image_count ?? 2);
+  document.querySelector("#format").value = item.format || "newsletter";
+  switchView("create");
+  showToast("Brief loaded. Edit if needed, then generate.", "done");
+}
+
+function applyGenerationResult(data, successMessage) {
+  editor.value = data.article_md;
+  exportsReady = data;
+  updateCount();
+  renderImages(data.images || []);
+  const substack = data.substack;
+  let message = successMessage;
+  if (substack?.edit_url) {
+    message += ` Open in Substack: ${substack.edit_url}`;
+  }
+  showToast(message, "done");
+  switchView("draft");
+}
+
+async function generateDraft(pushSubstack = false) {
+  const payload = briefPayload();
+  if (!payload.topic) throw new Error("Add a topic first.");
+
   generateButton.disabled = true;
-  const imageText = payload.image_count ? ` and ${payload.image_count} image${payload.image_count === 1 ? "" : "s"}` : "";
-  message(status, `Creating the draft${imageText}...`, "working");
+  generatePushButton.disabled = true;
+
+  const imageText = payload.image_count
+    ? ` and ${payload.image_count} image${payload.image_count === 1 ? "" : "s"}`
+    : "";
+  showToast(
+    pushSubstack
+      ? `Generating${imageText}, then saving to Substack…`
+      : `Generating your draft${imageText}…`,
+    "working"
+  );
+
   try {
-    const response = await fetch("/api/generate", {
+    const response = await fetch(pushSubstack ? "/api/generate-and-push" : "/api/generate", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(payload)
     });
     const data = await readJson(response);
-    editor.value = data.article_md;
-    exportsReady = data;
-    updateCount();
-    renderImages(data.images || []);
-    message(status, `Draft ready${data.images?.length ? ` with ${data.images.length} generated images` : ""}. Shape it until it sounds right.`, "done");
-  } catch (error) {
-    message(status, error.message, "error");
+    const successMessage = pushSubstack
+      ? "Saved to Substack as a draft."
+      : `Draft ready${data.images?.length ? ` with ${data.images.length} images` : ""}. Review it in the Draft tab.`;
+    applyGenerationResult(data, successMessage);
+    return data;
   } finally {
     generateButton.disabled = false;
+    generatePushButton.disabled = false;
   }
-});
+}
 
 function renderImages(images) {
   imageList.innerHTML = "";
@@ -79,19 +133,198 @@ function renderImages(images) {
   });
 }
 
-document.querySelectorAll(".tab").forEach((tab) => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
-    tab.classList.add("active");
-    const showPreview = tab.dataset.view === "preview";
+function updateQueueCount() {
+  const pending = queueItems.filter((item) => item.status === "pending").length;
+  queueCount.textContent = String(pending);
+}
+
+function queueMeta(item) {
+  const parts = [
+    item.format || "newsletter",
+    `${item.word_count || 1200} words`,
+    `${item.image_count ?? 0} images`
+  ];
+  if (item.substack_edit_url) parts.push("in Substack");
+  if (item.error) parts.push(item.error);
+  return parts.join(" · ");
+}
+
+function renderQueue() {
+  queueList.innerHTML = "";
+  queueEmpty.hidden = queueItems.length > 0;
+  updateQueueCount();
+
+  queueItems.forEach((item) => {
+    const li = document.createElement("li");
+    li.className = "queue-item";
+    li.innerHTML = `
+      <div class="queue-item-main">
+        <p class="queue-item-title">
+          <span class="status-badge ${item.status || "pending"}">${item.status || "pending"}</span>
+          ${item.topic}
+        </p>
+        <p class="queue-item-meta">${queueMeta(item)}</p>
+      </div>
+      <div class="queue-item-actions"></div>
+    `;
+
+    const actions = li.querySelector(".queue-item-actions");
+
+    const runButton = document.createElement("button");
+    runButton.type = "button";
+    runButton.className = "btn btn-ghost btn-sm";
+    runButton.textContent = "Run";
+    runButton.addEventListener("click", () => runQueueItem(item.id));
+
+    const loadButton = document.createElement("button");
+    loadButton.type = "button";
+    loadButton.className = "btn btn-ghost btn-sm";
+    loadButton.textContent = "Edit brief";
+    loadButton.addEventListener("click", () => applyBrief(item));
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "btn btn-ghost btn-sm";
+    deleteButton.textContent = "Remove";
+    deleteButton.style.color = "var(--danger)";
+    deleteButton.addEventListener("click", () => deleteQueueItem(item.id));
+
+    actions.append(runButton, loadButton, deleteButton);
+    queueList.appendChild(li);
+  });
+}
+
+async function loadQueue() {
+  const response = await fetch("/api/queue");
+  const data = await readJson(response);
+  queueItems = data.items || [];
+  renderQueue();
+}
+
+async function addCurrentBriefToQueue() {
+  const payload = briefPayload();
+  if (!payload.topic) throw new Error("Add a topic first.");
+  showToast("Adding to queue…", "working");
+  const response = await fetch("/api/queue", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  });
+  await readJson(response);
+  await loadQueue();
+  showToast("Added to queue. Run it from the Queue tab.", "done");
+}
+
+async function deleteQueueItem(itemId) {
+  const response = await fetch(`/api/queue/${itemId}`, {method: "DELETE"});
+  await readJson(response);
+  await loadQueue();
+}
+
+async function runQueueItem(itemId) {
+  document.querySelector("#queue-run-next").disabled = true;
+  showToast("Running queued topic…", "working");
+  try {
+    const response = await fetch(`/api/queue/${itemId}/run`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"}
+    });
+    const data = await readJson(response);
+    applyGenerationResult(data, "Queued topic finished.");
+    await loadQueue();
+  } catch (error) {
+    showToast(error.message, "error");
+    await loadQueue();
+  } finally {
+    document.querySelector("#queue-run-next").disabled = false;
+  }
+}
+
+async function runNextQueueItem() {
+  document.querySelector("#queue-run-next").disabled = true;
+  showToast("Running next topic…", "working");
+  try {
+    const response = await fetch("/api/queue/run-next", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"}
+    });
+    const data = await readJson(response);
+    applyGenerationResult(data, "Next topic finished.");
+    await loadQueue();
+  } catch (error) {
+    showToast(error.message, "error");
+    await loadQueue();
+  } finally {
+    document.querySelector("#queue-run-next").disabled = false;
+  }
+}
+
+document.querySelectorAll(".nav-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    switchView(btn.dataset.view);
+    if (btn.dataset.view === "agent") loadAgentStatus().catch(() => {});
+  });
+});
+
+document.querySelectorAll(".segmented-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".segmented-btn").forEach((item) => item.classList.remove("active"));
+    btn.classList.add("active");
+    const showPreview = btn.dataset.editorView === "preview";
     editor.hidden = showPreview;
     preview.hidden = !showPreview;
     if (showPreview) preview.innerHTML = marked.parse(editor.value);
   });
 });
 
+editor.addEventListener("input", updateCount);
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await generateDraft(false);
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+});
+
+generatePushButton.addEventListener("click", async () => {
+  try {
+    await generateDraft(true);
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+});
+
+document.querySelector("#substack-draft").addEventListener("click", async () => {
+  const button = document.querySelector("#substack-draft");
+  button.disabled = true;
+  showToast("Saving to Substack…", "working");
+  try {
+    const response = await fetch("/api/substack/draft", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        article_md: editor.value,
+        subtitle: document.querySelector("#subtitle").value.trim()
+      })
+    });
+    const data = await readJson(response);
+    const link = data.edit_url ? ` ${data.edit_url}` : "";
+    showToast(`Saved to Substack.${link}`, "done");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.querySelector("#prepare").addEventListener("click", async () => {
-  message(exportStatus, "Preparing formats...", "working");
+  if (!editor.value.trim()) {
+    showToast("Write or generate a draft first.", "error");
+    return;
+  }
+  showToast("Preparing copy formats…", "working");
   try {
     const response = await fetch("/api/export", {
       method: "POST",
@@ -99,10 +332,11 @@ document.querySelector("#prepare").addEventListener("click", async () => {
       body: JSON.stringify({article_md: editor.value})
     });
     exportsReady = await readJson(response);
-    document.querySelectorAll(".export-card button").forEach((button) => button.disabled = false);
-    message(exportStatus, "All three formats are ready.", "done");
+    publishDrawer.hidden = false;
+    document.querySelectorAll("#publish-drawer button").forEach((button) => button.disabled = false);
+    showToast("Copy buttons are ready below.", "done");
   } catch (error) {
-    message(exportStatus, error.message, "error");
+    showToast(error.message, "error");
   }
 });
 
@@ -116,3 +350,53 @@ async function copyValue(key, button) {
 document.querySelector("#copy-gutenberg").addEventListener("click", (event) => copyValue("gutenberg", event.currentTarget));
 document.querySelector("#copy-substack").addEventListener("click", (event) => copyValue("substack", event.currentTarget));
 document.querySelector("#copy-markdown").addEventListener("click", (event) => copyValue("article_md", event.currentTarget));
+
+document.querySelector("#queue-add").addEventListener("click", async () => {
+  try {
+    await addCurrentBriefToQueue();
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+});
+
+document.querySelector("#queue-run-next").addEventListener("click", runNextQueueItem);
+
+async function loadAgentStatus() {
+  const response = await fetch("/api/agent/status");
+  const data = await readJson(response);
+  const box = document.querySelector("#agent-status");
+  const stats = [
+    ["Pool", data.pool_available],
+    ["Queue", data.queue_pending],
+    ["Left today", data.drafts_remaining_today],
+    ["Research due", data.research_due ? "Yes" : "No"],
+    ["Draft due", data.draft_due ? "Yes" : "No"],
+    ["Enabled", data.enabled ? "Yes" : "No"]
+  ];
+  box.innerHTML = stats.map(([label, value]) => `
+    <div class="agent-stat"><strong>${value}</strong><span>${label}</span></div>
+  `).join("");
+}
+
+document.querySelector("#agent-run").addEventListener("click", async () => {
+  const button = document.querySelector("#agent-run");
+  button.disabled = true;
+  showToast("Running agent (research → pick → draft)…", "working");
+  try {
+    const response = await fetch("/api/agent/run", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({force: true})
+    });
+    const data = await readJson(response);
+    await loadAgentStatus();
+    await loadQueue();
+    showToast("Agent run finished. Check Queue and Substack drafts.", "done");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+loadQueue().catch((error) => showToast(error.message, "error"));

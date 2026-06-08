@@ -3,127 +3,173 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ profile.get('publication_name', 'Editorial Studio') }} | Editorial Studio</title>
+  <title>{{ profile.get('publication_name', 'Editorial Studio') }}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
-  <main class="workspace">
-    <section class="brief-card">
-      <div class="section-heading">
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">W</span>
         <div>
-          <span class="step">01</span>
-          <h1>Build the brief</h1>
-          <p>Give the studio a clear direction, then generate a Bobby Kania-style first draft.</p>
+          <strong>{{ profile.get('publication_name', 'Editorial Studio') }}</strong>
+          <span>AI writing studio</span>
         </div>
-        <div class="library-stat">
-          <strong>{{ stats.words }}</strong>
-          <span>words in writing library</span>
+      </div>
+      <nav class="nav" aria-label="Main">
+        <button class="nav-btn active" data-view="create" type="button">Create</button>
+        <button class="nav-btn" data-view="draft" type="button">Draft</button>
+        <button class="nav-btn" data-view="queue" type="button">Queue <span id="queue-count" class="pill">0</span></button>
+        <button class="nav-btn" data-view="agent" type="button">Agent</button>
+      </nav>
+      <div class="topbar-meta">{{ stats.words }} words in voice library</div>
+    </header>
+
+    <p id="toast" class="toast" role="status" aria-live="polite"></p>
+
+    <!-- CREATE -->
+    <section id="view-create" class="view active">
+      <div class="panel">
+        <h1>New article</h1>
+        <p class="lede">Describe what to write. The studio drafts in Bobby's voice and can save straight to Substack.</p>
+
+        <form id="generate-form" class="create-form">
+          <label class="field">
+            <span>Topic</span>
+            <input id="topic" type="text" placeholder="e.g. How to outline a newsletter with AI" required>
+          </label>
+
+          <label class="field">
+            <span>Direction <small>Optional but recommended</small></span>
+            <textarea id="brief" rows="4" placeholder="Angle, key points, examples to include, what to avoid..."></textarea>
+          </label>
+
+          <details class="options">
+            <summary>Options</summary>
+            <div class="options-grid">
+              <label class="field">
+                <span>Format</span>
+                <select id="format">
+                  <option value="newsletter" selected>Newsletter (Substack)</option>
+                  <option value="blog">Website article</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Length</span>
+                <select id="word-count">
+                  <option value="800">~800 words</option>
+                  <option value="1200" selected>~1,200 words</option>
+                  <option value="1800">~1,800 words</option>
+                  <option value="2500">~2,500 words</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Images</span>
+                <select id="image-count">
+                  <option value="0">None</option>
+                  <option value="1">1</option>
+                  <option value="2" selected>2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Subtitle</span>
+                <input id="subtitle" placeholder="Substack subtitle">
+              </label>
+              <label class="field span-2">
+                <span>SEO phrase</span>
+                <input id="keyword" placeholder="Optional">
+              </label>
+            </div>
+          </details>
+
+          <div class="create-actions">
+            <button class="btn btn-primary" id="generate-push" type="button">Generate &amp; save to Substack</button>
+            <button class="btn btn-secondary" id="generate" type="submit">Generate only</button>
+            <button class="btn btn-ghost" id="queue-add" type="button">Add to queue</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- DRAFT -->
+    <section id="view-draft" class="view">
+      <div class="draft-toolbar">
+        <div class="draft-toolbar-left">
+          <div class="segmented">
+            <button class="segmented-btn active" data-editor-view="edit" type="button">Edit</button>
+            <button class="segmented-btn" data-editor-view="preview" type="button">Preview</button>
+          </div>
+          <span id="count" class="muted">0 words</span>
+        </div>
+        <div class="draft-toolbar-right">
+          <button class="btn btn-secondary btn-sm" id="substack-draft" type="button">Save to Substack</button>
+          <button class="btn btn-ghost btn-sm" id="prepare" type="button">Prepare copies</button>
         </div>
       </div>
 
-      <form id="generate-form">
-        <div class="brief-grid">
-          <label class="topic-field">Topic or working title
-            <textarea id="topic" rows="3" placeholder="What should this article help the reader understand or do?"></textarea>
-          </label>
-          <label class="direction-field">Editorial direction
-            <textarea id="brief" rows="3" placeholder="Key points, examples, angle, audience questions, call to action..."></textarea>
-          </label>
-        </div>
+      <div class="draft-body panel">
+        <textarea id="editor" class="editor" spellcheck="true" placeholder="Generate an article from the Create tab, or paste a draft here."></textarea>
+        <article id="preview" class="preview" hidden></article>
+      </div>
 
-        <div class="controls-row">
-          <label>Publishing format
-            <div class="format-picker">
-              <label><input type="radio" name="format" value="blog" checked><span>Website article</span></label>
-              <label><input type="radio" name="format" value="newsletter"><span>Newsletter</span></label>
-            </div>
-          </label>
-          <label>Target words
-            <select id="word-count">
-              <option>800</option><option selected>1200</option><option>1800</option>
-              <option>2500</option><option>3500</option>
-            </select>
-          </label>
-          <label class="images-field">Images
-            <select id="image-count">
-              <option value="0">No images</option>
-              <option value="1">1 image</option>
-              <option value="2" selected>2 images</option>
-              <option value="3">3 images</option>
-              <option value="4">4 images</option>
-              <option value="5">5 images</option>
-              <option value="6">6 images</option>
-            </select>
-            <small class="field-note">Generated with GPT Image 2</small>
-          </label>
-          <label>SEO phrase
-            <input id="keyword" placeholder="Optional">
-          </label>
-          <button class="primary" id="generate" type="submit">Create draft</button>
+      <div id="publish-drawer" class="publish-drawer" hidden>
+        <h3>Copy for other platforms</h3>
+        <div class="export-row">
+          <span>WordPress</span>
+          <button class="btn btn-ghost btn-sm" id="copy-gutenberg" disabled>Copy blocks</button>
         </div>
-      </form>
-      <p id="status" class="status">Ready when the brief is.</p>
+        <div class="export-row">
+          <span>Substack HTML</span>
+          <button class="btn btn-ghost btn-sm" id="copy-substack" disabled>Copy HTML</button>
+        </div>
+        <div class="export-row">
+          <span>Markdown</span>
+          <button class="btn btn-ghost btn-sm" id="copy-markdown" disabled>Copy .md</button>
+        </div>
+      </div>
+
+      <div id="image-results" class="image-strip" hidden>
+        <h3>Generated images</h3>
+        <div id="image-list" class="image-list"></div>
+      </div>
     </section>
 
-    <div class="work-grid">
-      <section class="desk card">
-        <div class="card-bar">
+    <!-- AGENT -->
+    <section id="view-agent" class="view">
+      <div class="panel">
+        <div class="queue-header">
           <div>
-            <span class="step">02</span>
-            <h2>Shape the article</h2>
+            <h1>Editorial agent</h1>
+            <p class="lede">Researches trends with Perplexity, fills a topic pool, picks winners, drafts to Substack on schedule.</p>
           </div>
-          <div class="editor-tools">
-            <strong id="count">0 words</strong>
-            <div class="view-tabs">
-              <button class="tab active" data-view="edit">Draft</button>
-              <button class="tab" data-view="preview">Preview</button>
-            </div>
-          </div>
+          <button class="btn btn-primary" id="agent-run" type="button">Run now</button>
         </div>
-        <textarea id="editor" class="editor" spellcheck="true" placeholder="Your generated article will appear here. You can also paste or write a draft directly."></textarea>
-        <article id="preview" class="preview" hidden></article>
-      </section>
+        <div id="agent-status" class="agent-status"></div>
+        <p class="agent-note">Configure <code>agent_config.json</code> (copy from <code>agent_config.example.json</code>). Schedule with Task Scheduler: <code>python agent.py run</code></p>
+      </div>
+    </section>
 
-      <aside class="publish-panel card">
-        <div class="card-bar compact">
+    <!-- QUEUE -->
+    <section id="view-queue" class="view">
+      <div class="panel">
+        <div class="queue-header">
           <div>
-            <span class="step">03</span>
-            <h2>Prepare to publish</h2>
+            <h1>Topic queue</h1>
+            <p class="lede">Batch articles. Each run creates a Substack draft for review.</p>
           </div>
+          <button class="btn btn-primary" id="queue-run-next" type="button">Run next</button>
         </div>
-        <div class="publish-content">
-          <p>Every edit and generated image is included when you prepare the formats.</p>
-          <button class="prepare" id="prepare">Prepare exports</button>
-
-          <div class="export-card">
-            <span class="platform wp">W</span>
-            <div><strong>WordPress Gutenberg</strong><small>Native block markup</small></div>
-            <button id="copy-gutenberg" disabled>Copy</button>
-          </div>
-          <div class="export-card">
-            <span class="platform sub">S</span>
-            <div><strong>Substack</strong><small>Clean rich-text HTML</small></div>
-            <button id="copy-substack" disabled>Copy</button>
-          </div>
-          <div class="export-card">
-            <span class="platform md">M</span>
-            <div><strong>Markdown</strong><small>Portable source draft</small></div>
-            <button id="copy-markdown" disabled>Copy</button>
-          </div>
-
-          <div id="image-results" class="image-results" hidden>
-            <h3>Generated images</h3>
-            <div id="image-list"></div>
-          </div>
-          <p id="export-status" class="status"></p>
-        </div>
-      </aside>
-    </div>
-  </main>
+        <ul id="queue-list" class="queue-list"></ul>
+        <p id="queue-empty" class="empty-state">No topics queued. Add one from the Create tab.</p>
+      </div>
+    </section>
+  </div>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
